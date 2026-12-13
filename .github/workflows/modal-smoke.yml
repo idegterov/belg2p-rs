@@ -1,0 +1,51 @@
+name: Modal CPU runner smoke
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Exact trusted BelG2P commit SHA to test
+        required: true
+        default: baefef726556723a782f0e286eb77420f6cc71d4376a7653bde36ae1c45d4937
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: belg2p-modal-smoke
+  cancel-in-progress: false
+jobs:
+  smoke:
+    runs-on: [self-hosted, Linux, X64, modal-cpu]
+    timeout-minutes: 10
+    steps:
+      - name: Checkout pinned project commit (SHA-256 compatible)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$|^[0-9a-f]{40}$ ]]
+          case "${#EXPECTED}" in 64) fmt=sha256;; 40) fmt=sha1;; esac
+          git init --object-format="$fmt" .
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+      - name: Rust toolchain
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -fsS https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --no-modify-path
+          else
+            rustup toolchain install stable --profile minimal
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Test native Rust engine
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo --version
+          cargo test --all-targets
+          cargo build --release
+          echo "Modal CPU smoke passed at $(git rev-parse HEAD)"
