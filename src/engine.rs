@@ -16,7 +16,8 @@ impl Engine {
  }
  pub fn text(&self,text:&str)->Result<String,String>{
     fn letter(c:char)->bool{"ёйцукенгшўзх'фывапролджэячсмітьбюґ|ʼ\u{0301}".contains(c.to_lowercase().next().unwrap_or(c))}
-    let normalized=text.split(' ').filter(|s|!s.is_empty()).collect::<Vec<_>>().join(" ");
+    let mut normalized=String::with_capacity(text.len());
+    for c in text.chars(){if c!=' '||!normalized.ends_with(' '){normalized.push(c);}}
     let mut out=String::new();let mut words:Vec<String>=Vec::new();let mut word=String::new();
     let chars:Vec<char>=normalized.chars().collect();
     for (i,&c) in chars.iter().enumerate(){
@@ -33,8 +34,20 @@ impl Engine {
     }
     if !word.is_empty(){words.push(word);}
     if !words.is_empty(){out.push_str(&self.words(&words.iter().map(String::as_str).collect::<Vec<_>>())?);}
-    if text.starts_with(' ')&&!out.starts_with(' '){out.insert(0,' ');}
     if text.ends_with(' ')&&!out.ends_with(' '){out.push(' ');}
     Ok(out)
+ }
+}
+
+#[cfg(test)]
+mod tests{
+ use super::*;
+ #[test] fn text_boundaries(){
+  let e=Engine::new(Dictionary::default()).unwrap();
+  for (input,expected) in [
+   ("кі.","kʲi."),("лё  кі","lʲɔ kʲi"),("лё,  кі","lʲɔ, kʲi"),
+   ("лё  .","lʲɔ ."),("  лё  "," lʲɔ "),("- лё -","- lʲɔ -"),
+   ("па-беларуску","pabʲɛɫarus̪ku"),("",""),("   "," "),("  ,  "," , ")
+  ]{assert_eq!(e.text(input).unwrap(),expected,"{input:?}");}
  }
 }

@@ -16,6 +16,7 @@ class UpstreamExport {
         Files.createDirectories(output);
         exportDictionary(upstream, output);
         exportOracle(upstream, output);
+        exportSentences(output);
     }
     static void exportDictionary(Path upstream, Path output) throws Exception {
         Path resource = upstream.resolve("src/main/resources/org/alex73/fanetyka/impl/grammardb_info.fsa");
@@ -77,5 +78,29 @@ class UpstreamExport {
         }
         if (count == 0) throw new IOException("empty oracle");
         System.out.println("oracle: " + count);
+    }
+
+    static void exportSentences(Path output) throws Exception {
+        List<String> words = Files.readAllLines(output.resolve("oracle.tsv"), StandardCharsets.UTF_8)
+            .stream().map(s -> s.split("\\t", 2)[0]).toList();
+        List<String> inputs = new ArrayList<>(List.of(
+            "кі.", "лё  кі", "лё,  кі", "лё  .", "  лё  ", "- лё -", "па-беларуску",
+            "", "   ", "  ,  ", "Ужо́ ўве́чары ў ле́се пачу́ўся ці́хі шо́лах.",
+            "Не ў ха́це, а на ву́ліцы!", "Без вады́ — не жы́ць.", "Ён сказа́ў: «Добры дзе́нь!»",
+            "Гэ́та за́мак. Гэ́та зама́к.", "Зʼе́сці яблы́к.", "123 — test, 456."));
+        // Deterministic corpus combinations exercise cross-word assimilation,
+        // word boundaries, spaces and punctuation with the same vocabulary.
+        for(int i=0; i+2<words.size(); i+=3){
+            String a=words.get(i), b=words.get(i+1), c=words.get(i+2);
+            inputs.add(a+" "+b+" "+c+".");
+            inputs.add("  "+a+",  "+b+" — "+c+"!  ");
+        }
+        try(BufferedWriter out=Files.newBufferedWriter(output.resolve("sentences.tsv"), StandardCharsets.UTF_8)){
+            for(String input:inputs){
+                String ipa = new FanetykaText(input).ipa;
+                out.write(input+"\t"+ipa+"\n");
+            }
+        }
+        System.out.println("sentence oracle: "+inputs.size());
     }
 }
