@@ -1,0 +1,9 @@
+[package]
+name = "belg2p-rs"
+version = "0.1.0"
+edition = "2021"
+license = "LGPL-3.0-only"
+description = "Native Rust port of Belarus/BelG2P"
+[lib]
+name = "belg2p"
+path = "src/lib.rs"
