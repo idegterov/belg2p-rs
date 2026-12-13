@@ -6,8 +6,18 @@ permissions:
   contents: read
 jobs:
   rust:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, modal-cpu]
+    timeout-minutes: 20
     steps:
+      - name: Verify Modal ephemeral runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Runner: $RUNNER_NAME"
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          git --version
+          uname -m
       - name: Checkout exact SHA-256 commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -22,11 +32,33 @@ jobs:
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$EXPECTED"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$EXPECTED"
-      - run: rustup toolchain install stable --profile minimal
+      - name: Install Rust on ephemeral runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+          cargo --version
       - run: cargo +stable test --all-targets
   upstream-oracle:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, modal-cpu]
+    timeout-minutes: 20
     steps:
+      - name: Verify Modal ephemeral runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Runner: $RUNNER_NAME"
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          git --version
+          uname -m
       - name: Checkout exact SHA-256 commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -41,10 +73,36 @@ jobs:
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$EXPECTED"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$EXPECTED"
+      - name: Install Rust on ephemeral runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+          cargo --version
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+      - name: Install Maven on ephemeral runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=3.9.11
+          archive="apache-maven-$version-bin.tar.gz"
+          base="https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/$version"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "$base/$archive" -o "$archive"
+          curl -fsSL --retry 3 "$base/$archive.sha512" -o "$archive.sha512"
+          printf '%s  %s\n' "$(awk '{print $1}' "$archive.sha512")" "$archive" | sha512sum -c -
+          tar -xzf "$archive"
+          echo "$RUNNER_TEMP/apache-maven-$version/bin" >> "$GITHUB_PATH"
       - run: |
           git init upstream
           git -C upstream remote add origin https://github.com/Belarus/BelG2P.git
