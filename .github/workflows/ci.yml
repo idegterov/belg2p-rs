@@ -1,0 +1,143 @@
+name: Port foundation CI
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: [self-hosted, Linux, X64, modal-cpu]
+    timeout-minutes: 20
+    steps:
+      - name: Verify Modal ephemeral runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Runner: $RUNNER_NAME"
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          git --version
+          uname -m
+      - name: Checkout exact SHA-256 commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          case "${#EXPECTED}" in 64) fmt=sha256;; 40) fmt=sha1;; *) exit 1;; esac
+          git init --object-format="$fmt" .
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+      - name: Install Rust on ephemeral runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+          cargo --version
+      - run: cargo +stable test --all-targets
+  upstream-oracle:
+    runs-on: [self-hosted, Linux, X64, modal-cpu]
+    timeout-minutes: 20
+    steps:
+      - name: Verify Modal ephemeral runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Runner: $RUNNER_NAME"
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          git --version
+          uname -m
+      - name: Checkout exact SHA-256 commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          case "${#EXPECTED}" in 64) fmt=sha256;; 40) fmt=sha1;; *) exit 1;; esac
+          git init --object-format="$fmt" .
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+      - name: Install Rust on ephemeral runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+          cargo --version
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Maven on ephemeral runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=3.9.11
+          archive="apache-maven-$version-bin.tar.gz"
+          base="https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/$version"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "$base/$archive" -o "$archive"
+          curl -fsSL --retry 3 "$base/$archive.sha512" -o "$archive.sha512"
+          printf '%s  %s\n' "$(awk '{print $1}' "$archive.sha512")" "$archive" | sha512sum -c -
+          tar -xzf "$archive"
+          echo "$RUNNER_TEMP/apache-maven-$version/bin" >> "$GITHUB_PATH"
+      - run: |
+          git init upstream
+          git -C upstream remote add origin https://github.com/Belarus/BelG2P.git
+          git -C upstream fetch --depth 1 origin 8196723472900fafce8fe44f630e3298eddc0d8b
+          git -C upstream checkout --detach FETCH_HEAD
+          test "$(git -C upstream rev-parse HEAD)" = 8196723472900fafce8fe44f630e3298eddc0d8b
+      - name: Build and verify Java oracle
+        run: mvn -B -f upstream/pom.xml test dependency:build-classpath -Dmdep.outputFile=target/deps.txt
+      - name: Export dictionary and golden IPA
+        run: |
+          java --class-path "upstream/target/classes:$(cat upstream/target/deps.txt)" tools/UpstreamExport.java upstream generated
+          sha256sum generated/*.tsv
+      - name: Build release and compact dictionary
+        run: |
+          cargo build --release
+          target/release/belg2p-rs --pack generated/dictionary.tsv generated/dictionary.fst
+          ls -lh generated/dictionary.{tsv,fst}
+          sha256sum generated/dictionary.fst
+          cp target/release/belg2p-rs generated/belg2p-rs-linux-x64
+      - name: Verify native dictionary loader against entire export
+        run: BELG2P_DICTIONARY=generated/dictionary.tsv BELG2P_PACKED=generated/dictionary.fst cargo test --release --test exported_dictionary -- --ignored --nocapture
+      - name: Compare exact IPA with Java oracle
+        run: |
+          for dictionary in generated/dictionary.tsv generated/dictionary.fst; do
+            echo "Testing $dictionary"
+            BELG2P_DICTIONARY="$dictionary" BELG2P_ORACLE=generated/oracle.tsv BELG2P_SENTENCES=generated/sentences.tsv cargo test --test parity --release -- --ignored --nocapture
+          done
+      - name: Benchmark release Rust against Java on same sentence corpus
+        run: |
+          cp="upstream/target/classes:$(cat upstream/target/deps.txt)"
+          javac -cp "$cp" -d generated tools/JavaTextCli.java
+          python tools/benchmark.py "$cp:generated"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upstream-oracle
+          path: generated/
+          if-no-files-found: error
