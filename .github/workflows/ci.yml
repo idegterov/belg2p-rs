@@ -1,6 +1,5 @@
 name: Port foundation CI
 on:
-  push:
   pull_request:
   workflow_dispatch:
 permissions:
@@ -10,12 +9,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+          persist-credentials: false
+      - run: git rev-parse HEAD
       - run: rustup toolchain install stable --profile minimal
       - run: cargo +stable test --all-targets
   upstream-oracle:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+          persist-credentials: false
+      - run: git rev-parse HEAD
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
