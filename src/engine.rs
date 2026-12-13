@@ -1,0 +1,40 @@
+//! Native word-to-IPA conversion. Requires normalized, stressed input.
+use crate::{dictionary::Dictionary,ipa,rules::Rules,word};
+pub struct Engine { dictionary:Dictionary, rules:Rules }
+impl Engine {
+ pub fn new(dictionary:Dictionary)->Result<Self,String>{Ok(Self{dictionary,rules:Rules::load()?})}
+ pub fn words(&self,words:&[&str])->Result<String,String>{
+    let(mut sounds,ctx)=word::initialize_group(words,&self.dictionary)?;
+    let mut prev=(ipa::format(&sounds)?,ipa::format_school(&sounds)?);
+    for _ in 1..100{
+        self.rules.pass(&mut sounds,&ctx)?;
+        let next=(ipa::format(&sounds)?,ipa::format_school(&sounds)?);
+        if next==prev{return Ok(next.0)}
+        prev=next;
+    }
+    Err("phonetic rule convergence limit exceeded".into())
+ }
+ pub fn text(&self,text:&str)->Result<String,String>{
+    fn letter(c:char)->bool{"ёйцукенгшўзх'фывапролджэячсмітьбюґ|ʼ\u{0301}".contains(c.to_lowercase().next().unwrap_or(c))}
+    let normalized=text.split(' ').filter(|s|!s.is_empty()).collect::<Vec<_>>().join(" ");
+    let mut out=String::new();let mut words:Vec<String>=Vec::new();let mut word=String::new();
+    let chars:Vec<char>=normalized.chars().collect();
+    for (i,&c) in chars.iter().enumerate(){
+        if letter(c)||(c=='-'&&i>0&&i+1<chars.len()&&letter(chars[i-1])&&letter(chars[i+1])){
+            word.push(c);continue
+        }
+        if !word.is_empty(){words.push(std::mem::take(&mut word));}
+        if c==' ' {if words.is_empty(){out.push(c);}}
+        else {
+            if !words.is_empty(){out.push_str(&self.words(&words.iter().map(String::as_str).collect::<Vec<_>>())?);words.clear();}
+            if i>0&&chars[i-1]==' '&&!out.ends_with(' '){out.push(' ');}
+            out.push(c);
+        }
+    }
+    if !word.is_empty(){words.push(word);}
+    if !words.is_empty(){out.push_str(&self.words(&words.iter().map(String::as_str).collect::<Vec<_>>())?);}
+    if text.starts_with(' ')&&!out.starts_with(' '){out.insert(0,' ');}
+    if text.ends_with(' ')&&!out.ends_with(' '){out.push(' ');}
+    Ok(out)
+ }
+}

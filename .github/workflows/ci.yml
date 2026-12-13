@@ -8,21 +8,39 @@ jobs:
   rust:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.head_ref || github.ref_name }}
-          persist-credentials: false
-      - run: git rev-parse HEAD
+      - name: Checkout exact SHA-256 commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          case "${#EXPECTED}" in 64) fmt=sha256;; 40) fmt=sha1;; *) exit 1;; esac
+          git init --object-format="$fmt" .
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
       - run: rustup toolchain install stable --profile minimal
       - run: cargo +stable test --all-targets
   upstream-oracle:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.head_ref || github.ref_name }}
-          persist-credentials: false
-      - run: git rev-parse HEAD
+      - name: Checkout exact SHA-256 commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          case "${#EXPECTED}" in 64) fmt=sha256;; 40) fmt=sha1;; *) exit 1;; esac
+          git init --object-format="$fmt" .
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "$EXPECTED"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -41,7 +59,10 @@ jobs:
           sha256sum generated/*.tsv
       - name: Verify native dictionary loader against entire export
         run: BELG2P_DICTIONARY=generated/dictionary.tsv cargo test --test exported_dictionary -- --ignored --nocapture
+      - name: Compare exact IPA with Java oracle
+        run: BELG2P_DICTIONARY=generated/dictionary.tsv BELG2P_ORACLE=generated/oracle.tsv cargo test --test parity -- --ignored --nocapture
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: upstream-oracle
           path: generated/
