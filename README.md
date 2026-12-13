@@ -221,6 +221,35 @@ BelG2P-RS is a G2P engine, not a complete Belarusian text-normalization or speec
 - Python bindings, WASM and model-specific TTS integration are not yet implemented.
 - Current compatibility is verified against the pinned upstream corpus; it does not establish correctness for all possible text.
 
+## Experimental VoXtream3-compatible output
+
+The optional projection keeps the native Belarusian phonological rules and lexical
+stress, but emits explicit phone boundaries for VoXtream3 (pipe between phones,
+space between phonetic word groups). Native IPA remains the default.
+
+```bash
+./target/release/belg2p-rs --voxtream3 dictionary.fst 'ручніко́м'
+./target/release/belg2p-rs --voxtream3 dictionary.fst < stressed.txt > phones.txt
+```
+
+Rust API: `Engine::text_voxtream3(&str)` and `Engine::words_voxtream3(&[&str])`.
+Pass individual pipe-separated phones to the official `PhonemeVocab.row`
+rather than passing the entire transcription as a single phoneme or re-running eSpeak.
+
+The compatibility projection attaches primary stress directly to its vowel,
+keeps consonant length, normalizes affricates, removes detailed dental/retraction
+marks, and projects `ʋ/β̞ → v`, `ɫ → l`, `ɱ → m`. The voiced retroflex
+affricate `d͡ʐ` is approximated by the existing root `dʒ`, since both the
+native root and eSpeak's `ɖʐ` are absent from the published v3 vocabulary.
+These are intentionally lossy compatibility decisions, not changes to native IPA.
+Reduced vowels remain distinct.
+
+This mode expects normalized text with lexical stress already marked. It is not
+a stress predictor, full text normalizer, or a complete VoXtream3 training
+frontend: sentence-level word alignment, punctuation handling in the model and
+acoustic quality need separate validation. The paired CPU audit compares the
+same 100,000 stressed dictionary word forms as the original baseline.
+
 ## License and attribution
 
 The Rust port is licensed under LGPL-3.0-only; see [LICENSE.md](LICENSE.md). It derives from [Belarus/BelG2P](https://github.com/Belarus/BelG2P) and retains its phonetic rules and resources. Credit belongs to the original project and its contributors. The generated dictionary derives from upstream GrammarDB resources; review applicable data redistribution terms separately before distributing dictionary artifacts.
