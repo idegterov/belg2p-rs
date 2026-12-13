@@ -1,0 +1,41 @@
+name: Port foundation CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo +stable test --all-targets
+  upstream-oracle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: |
+          git init upstream
+          git -C upstream remote add origin https://github.com/Belarus/BelG2P.git
+          git -C upstream fetch --depth 1 origin 8196723472900fafce8fe44f630e3298eddc0d8b
+          git -C upstream checkout --detach FETCH_HEAD
+          test "$(git -C upstream rev-parse HEAD)" = 8196723472900fafce8fe44f630e3298eddc0d8b
+      - name: Build and verify Java oracle
+        run: mvn -B -f upstream/pom.xml test dependency:build-classpath -Dmdep.outputFile=target/deps.txt
+      - name: Export dictionary and golden IPA
+        run: |
+          java --class-path "upstream/target/classes:$(cat upstream/target/deps.txt)" tools/UpstreamExport.java upstream generated
+          sha256sum generated/*.tsv
+      - name: Verify native dictionary loader against entire export
+        run: BELG2P_DICTIONARY=generated/dictionary.tsv cargo test --test exported_dictionary -- --ignored --nocapture
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upstream-oracle
+          path: generated/
+          if-no-files-found: error
