@@ -15,7 +15,8 @@ expected_bytes = ("\n".join(expected) + "\n").encode()
 results = {}
 for name, cmd in (
     ("java", ["java", "-cp", sys.argv[1], "JavaTextCli"]),
-    ("rust", ["target/release/belg2p-rs", "generated/dictionary.tsv"]),
+    ("rust_tsv", ["target/release/belg2p-rs", "generated/dictionary.tsv"]),
+    ("rust_fst", ["target/release/belg2p-rs", "generated/dictionary.fst"]),
 ):
     samples = []
     for trial in range(3):
@@ -36,7 +37,7 @@ for name, cmd in (
                         "sentences_per_second": len(inputs) / elapsed})
     results[name] = samples
 report = {"scope": "cold process incl. dictionary startup and output, same Modal sandbox, release Rust, Java defaults",
-          "sentences": len(inputs), "sha256": hashlib.sha256(expected_bytes).hexdigest(),
+          "sentences": len(inputs), "dictionary_bytes": {ext: (root / f"dictionary.{ext}").stat().st_size for ext in ("tsv", "fst")}, "sha256": hashlib.sha256(expected_bytes).hexdigest(),
           "results": results}
 (root / "benchmark.json").write_text(json.dumps(report, indent=2))
 print(json.dumps(report, indent=2))

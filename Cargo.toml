@@ -7,3 +7,6 @@ description = "Native Rust port of Belarus/BelG2P"
 [lib]
 name = "belg2p"
 path = "src/lib.rs"
+
+[dependencies]
+fst = "=0.4.7"

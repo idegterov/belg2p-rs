@@ -115,13 +115,23 @@ jobs:
         run: |
           java --class-path "upstream/target/classes:$(cat upstream/target/deps.txt)" tools/UpstreamExport.java upstream generated
           sha256sum generated/*.tsv
-      - name: Verify native dictionary loader against entire export
-        run: BELG2P_DICTIONARY=generated/dictionary.tsv cargo test --test exported_dictionary -- --ignored --nocapture
-      - name: Compare exact IPA with Java oracle
-        run: BELG2P_DICTIONARY=generated/dictionary.tsv BELG2P_ORACLE=generated/oracle.tsv BELG2P_SENTENCES=generated/sentences.tsv cargo test --test parity --release -- --ignored --nocapture
-      - name: Benchmark release Rust against Java on same sentence corpus
+      - name: Build release and compact dictionary
         run: |
           cargo build --release
+          target/release/belg2p-rs --pack generated/dictionary.tsv generated/dictionary.fst
+          ls -lh generated/dictionary.{tsv,fst}
+          sha256sum generated/dictionary.fst
+          cp target/release/belg2p-rs generated/belg2p-rs-linux-x64
+      - name: Verify native dictionary loader against entire export
+        run: BELG2P_DICTIONARY=generated/dictionary.tsv BELG2P_PACKED=generated/dictionary.fst cargo test --release --test exported_dictionary -- --ignored --nocapture
+      - name: Compare exact IPA with Java oracle
+        run: |
+          for dictionary in generated/dictionary.tsv generated/dictionary.fst; do
+            echo "Testing $dictionary"
+            BELG2P_DICTIONARY="$dictionary" BELG2P_ORACLE=generated/oracle.tsv BELG2P_SENTENCES=generated/sentences.tsv cargo test --test parity --release -- --ignored --nocapture
+          done
+      - name: Benchmark release Rust against Java on same sentence corpus
+        run: |
           cp="upstream/target/classes:$(cat upstream/target/deps.txt)"
           javac -cp "$cp" -d generated tools/JavaTextCli.java
           python tools/benchmark.py "$cp:generated"

@@ -5,7 +5,7 @@ use std::{fs::File,io::{BufRead,BufReader,Write}};
 fn exact_ipa(){
  let d=std::env::var("BELG2P_DICTIONARY").unwrap();
  let oracle=std::env::var("BELG2P_ORACLE").unwrap();
- let engine=Engine::new(Dictionary::from_reader(BufReader::new(File::open(d).unwrap())).unwrap()).unwrap();
+ let engine=Engine::new(Dictionary::from_path(d).unwrap()).unwrap();
  let mut report=File::create("generated/parity-diff.tsv").unwrap();
  let(mut total,mut mismatches)=(0,0);
  for line in BufReader::new(File::open(oracle).unwrap()).lines(){
@@ -30,7 +30,7 @@ fn exact_ipa(){
 fn exact_sentences(){
  let d=std::env::var("BELG2P_DICTIONARY").unwrap();
  let oracle=std::env::var("BELG2P_SENTENCES").unwrap();
- let engine=Engine::new(Dictionary::from_reader(BufReader::new(File::open(d).unwrap())).unwrap()).unwrap();
+ let engine=Engine::new(Dictionary::from_path(d).unwrap()).unwrap();
  let mut report=File::create("generated/sentence-diff.tsv").unwrap();
  let(mut total,mut mismatches)=(0,0);
  for line in BufReader::new(File::open(oracle).unwrap()).lines(){
