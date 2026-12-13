@@ -166,3 +166,81 @@ pub fn format_school(sounds:&[Sound])->Result<String,String>{
     }
     Ok(out.trim().to_owned())
 }
+
+/// Convert one native BelG2P phone to the VoXtream3-compatible inventory.
+/// This deliberately approximates a few articulatory distinctions to match
+/// the pretrained Belarusian eSpeak representation; native IPA is unchanged.
+fn voxtream_phone(native: &str) -> String {
+    match native {
+        "ʋ" | "β\u{031e}" => "v".to_owned(),
+        "ʋʲ" | "β\u{031e}ʲ" => "vʲ".to_owned(),
+        "ɫ" => "l".to_owned(),
+        "ɱ" => "m".to_owned(),
+        "g" => "ɡ".to_owned(),
+        "gʲ" => "ɡʲ".to_owned(),
+        "t͡ʂ" => "ʈʂ".to_owned(),
+        // Neither the native dʐ nor eSpeak ɖʐ is a known root in v3.
+        // Use the nearest available voiced affricate, not UNK.
+        "d͡ʐ" => "dʒ".to_owned(),
+        _ => native.chars().filter(|c| !matches!(c,'\u{032a}'|'\u{0331}'|'\u{035f}'|'\u{0361}')).collect(),
+    }
+}
+
+/// A pipe-delimited phone stream (spaces between phonetic word groups).
+/// Stress is attached to the actual stressed vowel, not the syllable onset.
+/// The input sounds already include the native engine's contextual rules.
+pub fn format_voxtream3(sounds: &[Sound]) -> Result<String, String> {
+    use crate::phoneme::PREPOSITION;
+    // Keep distinct native sounds distinct even if their projected IPA matches.
+    let mut parts: Vec<(String, String, bool, bool, bool, bool)> = Vec::new();
+    for h in sounds {
+        let symbol = h.full_symbol().map_err(str::to_owned)?;
+        let native = ipa_map().get(symbol.as_str()).ok_or_else(|| format!("no IPA for {symbol}"))?;
+        let space = h.boundary_after & (WORD | PREPOSITION) != 0;
+        let consonant = !h.base.vowel();
+        if let Some(last) = parts.last_mut() {
+            if consonant && last.2 && !last.4 && last.0 == *native {
+                last.5 = true; // geminate length
+                last.3 |= h.stress;
+                last.4 = space;
+                continue;
+            }
+        }
+        parts.push((native.clone(), voxtream_phone(native), consonant, h.stress, space, false));
+    }
+    let mut out = String::new();
+    for (i, (_, phone, _, stress, space, long)) in parts.iter().enumerate() {
+        if i > 0 { out.push(if parts[i-1].4 { ' ' } else { '|' }); }
+        if *stress { out.push('ˈ'); }
+        out.push_str(phone);
+        if *long { out.push('ː'); }
+        let _ = space;
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod voxtream_tests {
+    use super::*;
+    #[test]
+    fn known_incompatible_phones_are_mapped() {
+        for (src, dst) in [
+            ("s\u{0331}ʲ","sʲ"), ("z\u{0331}ʲ","zʲ"),
+            ("t͡\u{035f}sʲ","tsʲ"), ("d͡\u{035f}zʲ","dzʲ"),
+            ("t͡s\u{032a}","ts"), ("d͡z\u{032a}","dz"),
+            ("t͡ʂ","ʈʂ"), ("d͡ʐ","dʒ"),
+            ("β\u{031e}","v"), ("β\u{031e}ʲ","vʲ"),
+            ("t\u{032a}ʲ","tʲ"), ("d\u{032a}ʲ","dʲ"),
+            ("ɫ","l"), ("ɱ","m"), ("ʋ","v"), ("ɐ","ɐ"), ("ə","ə")
+        ] { assert_eq!(voxtream_phone(src),dst); }
+    }
+    #[test]
+    fn vowel_stress_length_and_word_boundaries() {
+        let mut sounds = parse("ˈmʲas\u{032a}ːa",0).unwrap();
+        assert_eq!(format_voxtream3(&sounds).unwrap(),"mʲ|ˈa|sː|a");
+        sounds[3].boundary_after |= WORD;
+        assert_eq!(format_voxtream3(&sounds).unwrap(),"mʲ|ˈa|sː a");
+        let s = parse("s\u{032a} s\u{032a}",0).unwrap();
+        assert_eq!(format_voxtream3(&s).unwrap(),"s s");
+    }
+}
