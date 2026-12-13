@@ -1,4 +1,4 @@
-name: VoXtream3 100k phoneme audit
+name: VoXtream3 adapter paired audit
 on:
   workflow_dispatch:
 permissions:
@@ -28,22 +28,39 @@ jobs:
           run-id: 49054358153
           github-token: ${{ github.token }}
           path: reference
-      - name: Fetch VoXtream3 tokenizer and install CPU dependencies
+      - uses: actions/download-artifact@v4
+        with:
+          name: voxtream3-100k
+          run-id: 49111543768
+          github-token: ${{ github.token }}
+          path: baseline
+      - name: Build and test Rust adapter
         run: |
           set -euo pipefail
-          git clone --depth 1 https://github.com/herimor/voxtream.git voxtream-src
-          curl -fsSL --retry 3 https://huggingface.co/herimor/voxtream3/resolve/main/phoneme_vocab.json -o phoneme_vocab.json
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          rustup toolchain install stable --profile minimal
+          cargo +stable test --all-targets
+          cargo +stable build --release
+      - name: Fetch exact tokenizer revision
+        run: |
+          set -euo pipefail
+          git init voxtream-src
+          git -C voxtream-src remote add origin https://github.com/herimor/voxtream.git
+          git -C voxtream-src fetch --depth 1 origin 17e65c9e44952b86c2cc0050dcc3b596f256bedd
+          git -C voxtream-src checkout --detach FETCH_HEAD
           python -m venv .venv
-          .venv/bin/pip install -q numpy regex packaging inflect nltk espeakng-loader==0.2.4 g2p-en
-      - name: Compare 100000 words
-        run: .venv/bin/python -u tools/voxtream_100k.py
+          .venv/bin/pip install -q numpy
+      - name: Compare exact 100000 baseline wordforms
+        run: .venv/bin/python -u tools/voxtream_adapter_audit.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: voxtream3-100k
+          name: voxtream3-adapter-100k
           path: |
-            report.json
-            comparison.tsv
-            words.txt
-            phoneme_vocab.json
+            adapter_report.json
+            adapter_comparison.tsv
           if-no-files-found: warn
